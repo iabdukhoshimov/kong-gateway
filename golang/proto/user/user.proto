@@ -1,0 +1,84 @@
+syntax = "proto3";
+
+package user.v1;
+
+option go_package = "github.com/kong-test/golang/gen/user;userv1";
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "google/protobuf/empty.proto";
+
+service UserService {
+  rpc CreateUser(CreateUserRequest) returns (User) {
+    option (google.api.http) = {
+      post: "/v1/users"
+      body: "*"
+    };
+  }
+
+  rpc GetUser(GetUserRequest) returns (User) {
+    option (google.api.http) = {
+      get: "/v1/users/{id}"
+    };
+  }
+
+  rpc ListUsers(ListUsersRequest) returns (ListUsersResponse) {
+    option (google.api.http) = {
+      get: "/v1/users"
+    };
+  }
+
+  rpc UpdateUser(UpdateUserRequest) returns (User) {
+    option (google.api.http) = {
+      put: "/v1/users/{id}"
+      body: "*"
+    };
+  }
+
+  rpc DeleteUser(DeleteUserRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      delete: "/v1/users/{id}"
+    };
+  }
+}
+
+message User {
+  string id         = 1;
+  string name       = 2;
+  string email      = 3;
+  string role       = 4;
+  google.protobuf.Timestamp created_at = 5;
+  google.protobuf.Timestamp updated_at = 6;
+}
+
+message CreateUserRequest {
+  string name  = 1;
+  string email = 2;
+  string role  = 3;
+}
+
+message GetUserRequest {
+  string id = 1;
+}
+
+message ListUsersRequest {
+  int32  page      = 1;
+  int32  page_size = 2;
+}
+
+message ListUsersResponse {
+  repeated User users = 1;
+  int32         total = 2;
+  int32         page  = 3;
+}
+
+message UpdateUserRequest {
+  string id    = 1;
+  string name  = 2;
+  string email = 3;
+  string role  = 4;
+}
+
+message DeleteUserRequest {
+  string id = 1;
+}

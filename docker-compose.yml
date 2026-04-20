@@ -1,0 +1,131 @@
+networks:
+  kong-net:
+    driver: bridge
+
+volumes:
+  postgres-data:
+
+services:
+
+  # ── Database ────────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: kong-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - kong-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ── Kong migration (runs once) ───────────────────────────────────────────────
+  kong-migrations:
+    image: kong:3.6
+    container_name: kong-migrations
+    command: kong migrations bootstrap
+    environment:
+      KONG_DATABASE: ${KONG_DATABASE}
+      KONG_PG_HOST: ${KONG_PG_HOST}
+      KONG_PG_PORT: ${KONG_PG_PORT}
+      KONG_PG_USER: ${KONG_PG_USER}
+      KONG_PG_PASSWORD: ${KONG_PG_PASSWORD}
+      KONG_PG_DATABASE: ${KONG_PG_DATABASE}
+    networks:
+      - kong-net
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: on-failure
+
+  # ── Kong gateway ─────────────────────────────────────────────────────────────
+  kong:
+    image: kong:3.6
+    container_name: kong
+    restart: unless-stopped
+    environment:
+      KONG_DATABASE: ${KONG_DATABASE}
+      KONG_PG_HOST: ${KONG_PG_HOST}
+      KONG_PG_PORT: ${KONG_PG_PORT}
+      KONG_PG_USER: ${KONG_PG_USER}
+      KONG_PG_PASSWORD: ${KONG_PG_PASSWORD}
+      KONG_PG_DATABASE: ${KONG_PG_DATABASE}
+      KONG_PROXY_LISTEN: ${KONG_PROXY_LISTEN}
+      KONG_ADMIN_LISTEN: ${KONG_ADMIN_LISTEN}
+      KONG_PROXY_ACCESS_LOG: ${KONG_PROXY_ACCESS_LOG}
+      KONG_ADMIN_ACCESS_LOG: ${KONG_ADMIN_ACCESS_LOG}
+      KONG_PROXY_ERROR_LOG: ${KONG_PROXY_ERROR_LOG}
+      KONG_ADMIN_ERROR_LOG: ${KONG_ADMIN_ERROR_LOG}
+      KONG_PLUGINS: bundled
+    ports:
+      - "8000:8000"   # proxy (HTTP)
+      - "8001:8001"   # admin API
+      - "8443:8443"   # proxy (HTTPS)
+      - "8444:8444"   # admin API (HTTPS)
+    networks:
+      - kong-net
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kong-migrations:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "kong", "health"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+
+  # ── Go app – replica 1 ───────────────────────────────────────────────────────
+  app-1:
+    build:
+      context: ./golang
+      dockerfile: Dockerfile
+    container_name: kong-app-1
+    restart: unless-stopped
+    environment:
+      GRPC_PORT: ${APP_GRPC_PORT}
+      HTTP_PORT: ${APP_HTTP_PORT}
+    networks:
+      - kong-net
+    healthcheck:
+      disable: true
+
+  # ── Go app – replica 2 (for load-balance testing) ───────────────────────────
+  app-2:
+    build:
+      context: ./golang
+      dockerfile: Dockerfile
+    container_name: kong-app-2
+    restart: unless-stopped
+    environment:
+      GRPC_PORT: ${APP_GRPC_PORT}
+      HTTP_PORT: ${APP_HTTP_PORT}
+    networks:
+      - kong-net
+    healthcheck:
+      disable: true
+
+  # ── Bootstrap (configures Kong routes/plugins after Kong is ready) ───────────
+  kong-bootstrap:
+    image: curlimages/curl:8.6.0
+    container_name: kong-bootstrap
+    volumes:
+      - ./kong/scripts:/scripts:ro
+    networks:
+      - kong-net
+    depends_on:
+      kong:
+        condition: service_healthy
+      app-1:
+        condition: service_started
+      app-2:
+        condition: service_started
+    command: sh /scripts/bootstrap.sh
+    restart: on-failure

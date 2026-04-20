@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(protoc --version)",
+      "Bash(go mod *)",
+      "Bash(go install *)",
+      "Bash(chmod +x *)"
+    ]
+  }
+}

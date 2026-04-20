@@ -1,0 +1,19 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(curl -s http://localhost:8000/v1/health)",
+      "Bash(curl -s http://localhost:8001/routes)",
+      "Bash(python3 -m json.tool)",
+      "Bash(curl -sv http://localhost:8000/v1/health)",
+      "Bash(curl -s http://localhost:8000/v1/health/ready)",
+      "Bash(docker exec *)",
+      "Bash(curl -s --max-time 5 http://localhost:8080/v1/health)",
+      "Bash(xargs -I{} curl -s http://{}:8080/v1/health)",
+      "Bash(curl -s http://localhost:8001/services/health-service)",
+      "Bash(curl -s http://localhost:8000/v1/users -H \"X-API-Key: admin-secret-key-12345\")",
+      "Bash(curl -s -X PATCH http://localhost:8001/services/health-service -d \"path=/\")",
+      "Bash(curl -s -X PATCH http://localhost:8001/services/users-service -d \"path=/\")",
+      "Bash(curl -s -X PATCH http://localhost:8001/services/products-service -d \"path=/\")"
+    ]
+  }
+}

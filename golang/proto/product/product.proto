@@ -1,0 +1,91 @@
+syntax = "proto3";
+
+package product.v1;
+
+option go_package = "github.com/kong-test/golang/gen/product;productv1";
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "google/protobuf/empty.proto";
+
+service ProductService {
+  rpc CreateProduct(CreateProductRequest) returns (Product) {
+    option (google.api.http) = {
+      post: "/v1/products"
+      body: "*"
+    };
+  }
+
+  rpc GetProduct(GetProductRequest) returns (Product) {
+    option (google.api.http) = {
+      get: "/v1/products/{id}"
+    };
+  }
+
+  rpc ListProducts(ListProductsRequest) returns (ListProductsResponse) {
+    option (google.api.http) = {
+      get: "/v1/products"
+    };
+  }
+
+  rpc UpdateProduct(UpdateProductRequest) returns (Product) {
+    option (google.api.http) = {
+      put: "/v1/products/{id}"
+      body: "*"
+    };
+  }
+
+  rpc DeleteProduct(DeleteProductRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      delete: "/v1/products/{id}"
+    };
+  }
+}
+
+message Product {
+  string id          = 1;
+  string name        = 2;
+  string description = 3;
+  double price       = 4;
+  int32  stock       = 5;
+  string category    = 6;
+  google.protobuf.Timestamp created_at = 7;
+  google.protobuf.Timestamp updated_at = 8;
+}
+
+message CreateProductRequest {
+  string name        = 1;
+  string description = 2;
+  double price       = 3;
+  int32  stock       = 4;
+  string category    = 5;
+}
+
+message GetProductRequest {
+  string id = 1;
+}
+
+message ListProductsRequest {
+  int32  page      = 1;
+  int32  page_size = 2;
+  string category  = 3;
+}
+
+message ListProductsResponse {
+  repeated Product products = 1;
+  int32            total    = 2;
+  int32            page     = 3;
+}
+
+message UpdateProductRequest {
+  string id          = 1;
+  string name        = 2;
+  string description = 3;
+  double price       = 4;
+  int32  stock       = 5;
+  string category    = 6;
+}
+
+message DeleteProductRequest {
+  string id = 1;
+}
