@@ -255,6 +255,243 @@ curl -sf -X POST "${KONG_ADMIN}/consumers/service-account/jwt" \
     "secret":    "service-account-jwt-secret-super-long-32chars"
   }' | cat
 
+# ─────────────────────────────────────────────────────────────────────────────
+# MIXED UPSTREAM — Go + Node all together (runtime-agnostic load balancing)
+# ─────────────────────────────────────────────────────────────────────────────
+echo "==> Creating upstream: mixed-upstream"
+curl -sf -X PUT "${KONG_ADMIN}/upstreams/mixed-upstream" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name":      "mixed-upstream",
+    "algorithm": "round-robin",
+    "healthchecks": {
+      "active": {
+        "http_path": "/v1/health",
+        "healthy":   { "interval": 10, "successes": 1 },
+        "unhealthy": { "interval": 10, "http_failures": 2 }
+      }
+    }
+  }' | cat
+
+echo "==> Adding all 4 backends to mixed-upstream"
+curl -sf -X POST "${KONG_ADMIN}/upstreams/mixed-upstream/targets" \
+  -d "target=app-1:8080" -d "weight=100" | cat
+curl -sf -X POST "${KONG_ADMIN}/upstreams/mixed-upstream/targets" \
+  -d "target=app-2:8080" -d "weight=100" | cat
+curl -sf -X POST "${KONG_ADMIN}/upstreams/mixed-upstream/targets" \
+  -d "target=node-1:3000" -d "weight=100" | cat
+curl -sf -X POST "${KONG_ADMIN}/upstreams/mixed-upstream/targets" \
+  -d "target=node-2:3000" -d "weight=100" | cat
+
+echo "==> Creating mixed services"
+curl -sf -X PUT "${KONG_ADMIN}/services/mixed-health-service" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "mixed-health-service", "host": "mixed-upstream",
+    "port": 80, "protocol": "http", "path": "/"
+  }' | cat
+
+curl -sf -X PUT "${KONG_ADMIN}/services/mixed-users-service" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "mixed-users-service", "host": "mixed-upstream",
+    "port": 80, "protocol": "http", "path": "/"
+  }' | cat
+
+curl -sf -X PUT "${KONG_ADMIN}/services/mixed-products-service" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "mixed-products-service", "host": "mixed-upstream",
+    "port": 80, "protocol": "http", "path": "/"
+  }' | cat
+
+echo "==> Creating mixed routes  (/mixed/v1/*)"
+curl -sf -X PUT "${KONG_ADMIN}/services/mixed-health-service/routes/mixed-health-route" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "mixed-health-route",
+    "paths": ["/mixed/v1/health"],
+    "methods": ["GET"],
+    "strip_path": true
+  }' | cat
+
+curl -sf -X PUT "${KONG_ADMIN}/services/mixed-users-service/routes/mixed-users-route" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "mixed-users-route",
+    "paths": ["/mixed/v1/users"],
+    "methods": ["GET","POST","PUT","DELETE"],
+    "strip_path": true
+  }' | cat
+
+curl -sf -X PUT "${KONG_ADMIN}/services/mixed-products-service/routes/mixed-products-route" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "mixed-products-route",
+    "paths": ["/mixed/v1/products"],
+    "methods": ["GET","POST","PUT","DELETE"],
+    "strip_path": true
+  }' | cat
+
+echo "==> Adding plugins to mixed routes"
+curl -sf -X POST "${KONG_ADMIN}/routes/mixed-users-route/plugins" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "key-auth",
+    "config": { "key_names": ["X-API-Key","apikey"], "hide_credentials": true }
+  }' | cat
+
+curl -sf -X POST "${KONG_ADMIN}/routes/mixed-users-route/plugins" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "rate-limiting",
+    "config": { "minute": 60, "policy": "local", "limit_by": "consumer", "fault_tolerant": true }
+  }' | cat
+
+curl -sf -X POST "${KONG_ADMIN}/routes/mixed-products-route/plugins" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "jwt",
+    "config": { "claims_to_verify": ["exp"], "header_names": ["Authorization"] }
+  }' | cat
+
+curl -sf -X POST "${KONG_ADMIN}/routes/mixed-products-route/plugins" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "rate-limiting",
+    "config": { "minute": 30, "policy": "local", "limit_by": "consumer", "fault_tolerant": true }
+  }' | cat
+
+# ─────────────────────────────────────────────────────────────────────────────
+# NODE UPSTREAM + TARGETS
+# ─────────────────────────────────────────────────────────────────────────────
+echo "==> Creating upstream: node-app-upstream"
+curl -sf -X PUT "${KONG_ADMIN}/upstreams/node-app-upstream" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name":      "node-app-upstream",
+    "algorithm": "consistent-hashing",
+    "hash_on":   "ip",
+    "healthchecks": {
+      "active": {
+        "http_path": "/v1/health",
+        "healthy":   { "interval": 10, "successes": 1 },
+        "unhealthy": { "interval": 10, "http_failures": 2 }
+      }
+    }
+  }' | cat
+
+echo "==> Adding node targets"
+curl -sf -X POST "${KONG_ADMIN}/upstreams/node-app-upstream/targets" \
+  -d "target=node-1:3000" -d "weight=100" | cat
+curl -sf -X POST "${KONG_ADMIN}/upstreams/node-app-upstream/targets" \
+  -d "target=node-2:3000" -d "weight=100" | cat
+
+# ─────────────────────────────────────────────────────────────────────────────
+# NODE SERVICES
+# Kong strips the /node prefix before forwarding, so the Node app receives
+# the same /v1/* paths it already handles.
+# ─────────────────────────────────────────────────────────────────────────────
+echo "==> Creating node services"
+
+create_node_service() {
+  NAME=$1
+  UPSTREAM_PATH=$2
+  curl -sf -X PUT "${KONG_ADMIN}/services/${NAME}" \
+    -H "Content-Type: application/json" \
+    -d "{
+      \"name\":     \"${NAME}\",
+      \"host\":     \"node-app-upstream\",
+      \"port\":     3000,
+      \"protocol\": \"http\",
+      \"path\":     \"${UPSTREAM_PATH}\"
+    }" | cat
+}
+
+create_node_service "node-health-service"   "/v1/health"
+create_node_service "node-users-service"    "/v1/users"
+create_node_service "node-products-service" "/v1/products"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# NODE ROUTES  — prefixed with /node, strip_path removes that prefix
+# ─────────────────────────────────────────────────────────────────────────────
+echo "==> Creating node routes"
+
+curl -sf -X PUT "${KONG_ADMIN}/services/node-health-service/routes/node-health-route" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name":       "node-health-route",
+    "paths":      ["/node/v1/health"],
+    "methods":    ["GET"],
+    "strip_path": true
+  }' | cat
+
+curl -sf -X PUT "${KONG_ADMIN}/services/node-users-service/routes/node-users-route" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name":       "node-users-route",
+    "paths":      ["/node/v1/users"],
+    "methods":    ["GET","POST","PUT","DELETE"],
+    "strip_path": true
+  }' | cat
+
+curl -sf -X PUT "${KONG_ADMIN}/services/node-products-service/routes/node-products-route" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name":       "node-products-route",
+    "paths":      ["/node/v1/products"],
+    "methods":    ["GET","POST","PUT","DELETE"],
+    "strip_path": true
+  }' | cat
+
+# ─────────────────────────────────────────────────────────────────────────────
+# NODE PLUGINS — mirror the Go route plugin set
+# ─────────────────────────────────────────────────────────────────────────────
+echo "==> Adding plugins to node routes"
+
+# Key-auth on node users
+curl -sf -X POST "${KONG_ADMIN}/routes/node-users-route/plugins" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "key-auth",
+    "config": { "key_names": ["X-API-Key","apikey"], "hide_credentials": true }
+  }' | cat
+
+# Rate-limiting on node users (60 req/min)
+curl -sf -X POST "${KONG_ADMIN}/routes/node-users-route/plugins" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "rate-limiting",
+    "config": { "minute": 60, "policy": "local", "limit_by": "consumer", "fault_tolerant": true }
+  }' | cat
+
+# JWT on node products
+curl -sf -X POST "${KONG_ADMIN}/routes/node-products-route/plugins" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "jwt",
+    "config": { "claims_to_verify": ["exp"], "header_names": ["Authorization"] }
+  }' | cat
+
+# Rate-limiting on node products (30 req/min)
+curl -sf -X POST "${KONG_ADMIN}/routes/node-products-route/plugins" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "rate-limiting",
+    "config": { "minute": 30, "policy": "local", "limit_by": "consumer", "fault_tolerant": true }
+  }' | cat
+
+# Request transformer on node users (inject gateway header, strip auth)
+curl -sf -X POST "${KONG_ADMIN}/routes/node-users-route/plugins" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "request-transformer",
+    "config": {
+      "add":    { "headers": ["X-Gateway:kong","X-Forwarded-By:kong-gateway"] },
+      "remove": { "headers": ["X-API-Key","apikey"] }
+    }
+  }' | cat
+
 echo ""
 echo "========================================="
 echo " Kong bootstrap complete!"

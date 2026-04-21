@@ -15,7 +15,9 @@
       "Bash(curl -s -X PATCH http://localhost:8001/services/users-service -d \"path=/\")",
       "Bash(curl -s -X PATCH http://localhost:8001/services/products-service -d \"path=/\")",
       "Bash(chmod +x *)",
-      "Bash(bash -n /home/iabdukhoshimov/Projects/DevOps/Kong/kong/scripts/demo.sh)"
+      "Bash(bash -n /home/iabdukhoshimov/Projects/DevOps/Kong/kong/scripts/demo.sh)",
+      "Bash(bash -n /home/iabdukhoshimov/Projects/DevOps/Kong/kong/scripts/bootstrap.sh)",
+      "Bash(node --check /home/iabdukhoshimov/Projects/DevOps/Kong/k6/load-test.js)"
     ]
   }
 }

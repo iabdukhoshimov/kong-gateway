@@ -23,14 +23,26 @@ A production-shaped proof-of-concept demonstrating Kong Gateway 3.6 as a drop-in
                         │   │  • request-size-limiting (1 MB)      │  │
                         │   └────────────────┬─────────────────────┘  │
                         │                    │                         │
-                        │      consistent-hashing (hash_on: ip)       │
+                        │  /v1/*        → go-app-upstream (hash ip)   │
                         │           ┌────────┴────────┐               │
                         │           ▼                 ▼               │
                         │    ┌────────────┐   ┌────────────┐          │
                         │    │   app-1    │   │   app-2    │          │
                         │    │  Go :8080  │   │  Go :8080  │          │
-                        │    │  gRPC:50051│   │  gRPC:50051│          │
                         │    └────────────┘   └────────────┘          │
+                        │                                              │
+                        │  /node/v1/*   → node-app-upstream (hash ip) │
+                        │           ┌────────┴────────┐               │
+                        │           ▼                 ▼               │
+                        │    ┌────────────┐   ┌────────────┐          │
+                        │    │   node-1   │   │   node-2   │          │
+                        │    │  Node:3000 │   │  Node:3000 │          │
+                        │    └────────────┘   └────────────┘          │
+                        │                                              │
+                        │  /mixed/v1/*  → mixed-upstream (round-robin)│
+                        │     ┌──────┬──────┬──────┐                  │
+                        │     ▼      ▼      ▼      ▼                  │
+                        │  app-1  app-2  node-1  node-2               │
                         │                                              │
                         │    ┌──────────────────────────────────┐     │
                         │    │       PostgreSQL 16  :5432        │     │
@@ -113,6 +125,65 @@ Pass `X-API-Key: admin-secret-key-12345` on every request.
 
 **Rate limit:** 60 req/min per consumer
 **Caching:** GET responses cached 30 s (`X-Cache-Status: Hit/Miss`)
+
+### Mixed upstream — all 4 backends together  *(prefixed with `/mixed`)*
+
+Kong can load balance across heterogeneous backends in a single upstream.
+`/mixed/v1/*` routes to **all four replicas** (app-1, app-2, node-1, node-2) in
+round-robin. Since the Node app includes `"runtime": "node"` in every response
+and the Go app does not, you can see which backend Kong picks on each request.
+
+```bash
+# Hit the mixed upstream several times — watch "runtime" appear/disappear
+for i in $(seq 1 8); do
+  curl -s http://localhost:8000/mixed/v1/health | python3 -m json.tool
+done
+```
+
+Same credentials and same plugins (key-auth, JWT, rate-limiting) apply.
+
+```bash
+# Mixed users (key-auth)
+curl -H "X-API-Key: admin-secret-key-12345" http://localhost:8000/mixed/v1/users
+
+# Mixed products (JWT)
+curl -H "Authorization: Bearer $JWT" http://localhost:8000/mixed/v1/products
+```
+
+---
+
+### Node.js backend  *(same auth rules, prefixed with `/node`)*
+
+The stack runs a second backend written in Node.js (Express) alongside the Go app.
+Kong routes `/node/v1/*` to the Node replicas and strips the `/node` prefix before
+forwarding, so the Node app handles the same `/v1/*` paths internally.
+
+Every Node response includes a `"runtime": "node"` field so you can see which backend
+served the request.
+
+| Method | Path | Auth | Notes |
+|---|---|---|---|
+| `GET` | `/node/v1/health` | None | Node health check |
+| `GET` | `/node/v1/users` | API key | List users |
+| `POST` | `/node/v1/users` | API key | Create user |
+| `GET` | `/node/v1/users/{id}` | API key | Get user |
+| `PUT` | `/node/v1/users/{id}` | API key | Update user |
+| `DELETE` | `/node/v1/users/{id}` | API key | Delete user |
+| `GET` | `/node/v1/products` | JWT | List products |
+| `POST` | `/node/v1/products` | JWT | Create product |
+| `GET` | `/node/v1/products/{id}` | JWT | Get product |
+| `PUT` | `/node/v1/products/{id}` | JWT | Update product |
+| `DELETE` | `/node/v1/products/{id}` | JWT | Delete product |
+
+Same credentials, same rate limits, same proxy-cache apply to the Node routes.
+
+```bash
+# Compare Go vs Node side by side
+curl -H "X-API-Key: $API_KEY" http://localhost:8000/v1/health        # Go
+curl http://localhost:8000/node/v1/health                             # Node (public)
+```
+
+---
 
 ### Products  *(JWT required)*
 
@@ -340,6 +411,10 @@ Kong/
 │       ├── bootstrap.sh        configures Kong via Admin API on first start
 │       ├── demo.sh             feature demo (cache / JWT / rate-limit)
 │       └── test.sh             smoke-test suite
+├── node/
+│   ├── src/index.js            Express app — same /v1/* endpoints as Go
+│   ├── package.json
+│   └── Dockerfile              Node 20 alpine, non-root
 └── k6/
     ├── load-test.js            5-scenario load test suite
     └── monitor.sh              Docker stats collector (runs alongside k6)

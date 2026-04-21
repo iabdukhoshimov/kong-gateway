@@ -112,6 +112,34 @@ services:
     healthcheck:
       disable: true
 
+  # ── Node app – replica 1 ─────────────────────────────────────────────────────
+  node-1:
+    build:
+      context: ./node
+      dockerfile: Dockerfile
+    container_name: kong-node-1
+    restart: unless-stopped
+    environment:
+      HTTP_PORT: ${NODE_HTTP_PORT:-3000}
+    networks:
+      - kong-net
+    healthcheck:
+      disable: true
+
+  # ── Node app – replica 2 (for load-balance testing) ──────────────────────────
+  node-2:
+    build:
+      context: ./node
+      dockerfile: Dockerfile
+    container_name: kong-node-2
+    restart: unless-stopped
+    environment:
+      HTTP_PORT: ${NODE_HTTP_PORT:-3000}
+    networks:
+      - kong-net
+    healthcheck:
+      disable: true
+
   # ── Bootstrap (configures Kong routes/plugins after Kong is ready) ───────────
   kong-bootstrap:
     image: curlimages/curl:8.6.0
@@ -126,6 +154,10 @@ services:
       app-1:
         condition: service_started
       app-2:
+        condition: service_started
+      node-1:
+        condition: service_started
+      node-2:
         condition: service_started
     command: sh /scripts/bootstrap.sh
     restart: on-failure

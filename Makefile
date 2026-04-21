@@ -1,4 +1,4 @@
-.PHONY: up down restart logs ps test demo clean rebuild k6 k6-smoke k6-load k6-stress k6-spike k6-soak k6-monitor
+.PHONY: up down restart restart-go restart-node restart-kong restart-all logs logs-go logs-node ps test demo clean rebuild rebuild-node k6 k6-smoke k6-load k6-stress k6-spike k6-soak k6-all-upstreams k6-monitor
 
 up:
 	docker-compose up -d --build
@@ -8,8 +8,32 @@ down:
 
 restart: down up
 
+# ── Targeted restarts (no rebuild, no downtime on other services) ─────────────
+restart-go:
+	docker-compose restart app-1 app-2
+
+restart-node:
+	docker-compose restart node-1 node-2
+
+restart-kong:
+	docker-compose restart kong
+
+restart-all:
+	docker-compose restart app-1 app-2 node-1 node-2 kong
+
+# ── Logs per service group ────────────────────────────────────────────────────
+logs-go:
+	docker-compose logs -f app-1 app-2
+
+logs-node:
+	docker-compose logs -f node-1 node-2
+
 rebuild:
 	docker-compose build --no-cache app-1 app-2
+	docker-compose up -d
+
+rebuild-node:
+	docker-compose build --no-cache node-1 node-2
 	docker-compose up -d
 
 logs:
@@ -44,27 +68,32 @@ k6:
 # Run only a single scenario
 k6-smoke:
 	k6 run --env SCENARIO=smoke \
-	  --stage 0s:2,30s:2,35s:0 \
+	  --vus 5 --duration 30s \
 	  k6/load-test.js
 
 k6-load:
 	k6 run --env SCENARIO=load \
-	  --stage 1m:50,3m:50,30s:0 \
+	  --stage 2m:150,3m:150,1m30s:0 \
 	  k6/load-test.js
 
 k6-stress:
 	k6 run --env SCENARIO=stress \
-	  --stage 1m:100,2m:200,1m:300,2m:300,1m:0 \
+	  --stage 2m:300,2m:600,2m:900,3m:900,3m:0 \
 	  k6/load-test.js
 
 k6-spike:
 	k6 run --env SCENARIO=spike \
-	  --stage 10s:5,10s:500,1m:500,10s:5,30s:5 \
+	  --stage 15s:20,30s:1500,2m:1500,30s:20,45s:20 \
 	  k6/load-test.js
 
 k6-soak:
 	k6 run --env SCENARIO=soak \
-	  --vus 20 --duration 10m \
+	  --vus 60 --duration 10m \
+	  k6/load-test.js
+
+k6-all-upstreams:
+	k6 run --env SCENARIO=smoke \
+	  --vus 5 --duration 30s \
 	  k6/load-test.js
 
 # Run k6 load test + collect docker stats side by side
@@ -73,7 +102,7 @@ k6-monitor:
 	@mkdir -p k6/results
 	@bash k6/monitor.sh & MONITOR_PID=$$!; \
 	  k6 run --env SCENARIO=load \
-	    --stage 1m:50,3m:50,30s:0 \
+	    --stage 2m:150,3m:150,1m30s:0 \
 	    --out csv=k6/results/k6-$(shell date +%Y%m%d-%H%M%S).csv \
 	    k6/load-test.js; \
 	  kill $$MONITOR_PID 2>/dev/null; wait $$MONITOR_PID 2>/dev/null; true
