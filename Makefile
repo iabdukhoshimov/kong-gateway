@@ -1,4 +1,4 @@
-.PHONY: up down restart restart-go restart-node restart-kong restart-all logs logs-go logs-node ps test demo clean rebuild rebuild-node k6 k6-smoke k6-load k6-stress k6-spike k6-soak k6-all-upstreams k6-monitor
+.PHONY: up down restart restart-go restart-node restart-kong restart-all bootstrap logs logs-go logs-node ps test demo clean rebuild rebuild-node k6 k6-smoke k6-load k6-stress k6-spike k6-soak k6-all-upstreams k6-monitor
 
 up:
 	docker-compose up -d --build
@@ -20,6 +20,11 @@ restart-kong:
 
 restart-all:
 	docker-compose restart app-1 app-2 node-1 node-2 kong
+
+# Re-run the Kong bootstrap script against the live Kong instance.
+# Use this after make up when new routes/plugins have been added to bootstrap.sh.
+bootstrap:
+	KONG_ADMIN=http://localhost:8001 bash kong/scripts/bootstrap.sh
 
 # ── Logs per service group ────────────────────────────────────────────────────
 logs-go:
@@ -61,40 +66,29 @@ clean:
 	docker image rm -f kong-test-app 2>/dev/null || true
 
 # ── k6 load tests ─────────────────────────────────────────────────────────────
-# Run all scenarios (~30 min total)
+# Run all 5 scenarios (~34 min total), save results to k6/results/
 k6:
-	k6 run k6/load-test.js
+	@mkdir -p k6/results
+	k6 run --out csv=k6/results/full-$(shell date +%Y%m%d-%H%M%S).csv k6/load-test.js
 
-# Run only a single scenario
+# Run a single named scenario (starts immediately, no staggered timing)
 k6-smoke:
-	k6 run --env SCENARIO=smoke \
-	  --vus 5 --duration 30s \
-	  k6/load-test.js
+	k6 run --env SCENARIO=smoke k6/load-test.js
 
 k6-load:
-	k6 run --env SCENARIO=load \
-	  --stage 2m:150,3m:150,1m30s:0 \
-	  k6/load-test.js
+	k6 run --env SCENARIO=load k6/load-test.js
 
 k6-stress:
-	k6 run --env SCENARIO=stress \
-	  --stage 2m:300,2m:600,2m:900,3m:900,3m:0 \
-	  k6/load-test.js
+	k6 run --env SCENARIO=stress k6/load-test.js
 
 k6-spike:
-	k6 run --env SCENARIO=spike \
-	  --stage 15s:20,30s:1500,2m:1500,30s:20,45s:20 \
-	  k6/load-test.js
+	k6 run --env SCENARIO=spike k6/load-test.js
 
 k6-soak:
-	k6 run --env SCENARIO=soak \
-	  --vus 60 --duration 10m \
-	  k6/load-test.js
+	k6 run --env SCENARIO=soak k6/load-test.js
 
 k6-all-upstreams:
-	k6 run --env SCENARIO=smoke \
-	  --vus 5 --duration 30s \
-	  k6/load-test.js
+	k6 run --env SCENARIO=smoke k6/load-test.js
 
 # Run k6 load test + collect docker stats side by side
 k6-monitor:
@@ -102,7 +96,6 @@ k6-monitor:
 	@mkdir -p k6/results
 	@bash k6/monitor.sh & MONITOR_PID=$$!; \
 	  k6 run --env SCENARIO=load \
-	    --stage 2m:150,3m:150,1m30s:0 \
 	    --out csv=k6/results/k6-$(shell date +%Y%m%d-%H%M%S).csv \
 	    k6/load-test.js; \
 	  kill $$MONITOR_PID 2>/dev/null; wait $$MONITOR_PID 2>/dev/null; true

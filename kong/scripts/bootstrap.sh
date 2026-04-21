@@ -1,7 +1,7 @@
 #!/bin/sh
 set -e
 
-KONG_ADMIN="http://kong:8001"
+KONG_ADMIN="${KONG_ADMIN:-http://kong:8001}"
 
 echo "==> Waiting for Kong Admin API..."
 until curl -sf "${KONG_ADMIN}/status" > /dev/null; do
@@ -288,21 +288,21 @@ curl -sf -X PUT "${KONG_ADMIN}/services/mixed-health-service" \
   -H "Content-Type: application/json" \
   -d '{
     "name": "mixed-health-service", "host": "mixed-upstream",
-    "port": 80, "protocol": "http", "path": "/"
+    "port": 80, "protocol": "http", "path": "/v1/health"
   }' | cat
 
 curl -sf -X PUT "${KONG_ADMIN}/services/mixed-users-service" \
   -H "Content-Type: application/json" \
   -d '{
     "name": "mixed-users-service", "host": "mixed-upstream",
-    "port": 80, "protocol": "http", "path": "/"
+    "port": 80, "protocol": "http", "path": "/v1/users"
   }' | cat
 
 curl -sf -X PUT "${KONG_ADMIN}/services/mixed-products-service" \
   -H "Content-Type: application/json" \
   -d '{
     "name": "mixed-products-service", "host": "mixed-upstream",
-    "port": 80, "protocol": "http", "path": "/"
+    "port": 80, "protocol": "http", "path": "/v1/products"
   }' | cat
 
 echo "==> Creating mixed routes  (/mixed/v1/*)"

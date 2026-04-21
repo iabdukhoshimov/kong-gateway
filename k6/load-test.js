@@ -36,89 +36,95 @@ const transformerMissed   = new Counter('transformer_missed');    // missing X-P
 // Overall error rate (5xx only)
 const errorRate = new Rate('error_rate');
 
-// ─── Scenarios ────────────────────────────────────────────────────────────────
-export const options = {
-  scenarios: {
-    // 1. Smoke — verify all three upstreams work at minimal load
-    //    0s → 30s
-    smoke: {
-      executor: 'constant-vus',
-      vus: 5,
-      duration: '30s',
-      tags: { scenario: 'smoke' },
-      env: { SCENARIO: 'smoke' },
-    },
+// ─── Scenario definitions ─────────────────────────────────────────────────────
+// startTime is only meaningful when ALL scenarios run together (make k6).
+// When a single scenario is selected via SCENARIO=<name>, startTime is dropped
+// so it starts immediately.
 
-    // 2. Load — sustained realistic traffic across all upstreams
-    //    35s → 7m05s  (ramp 2m → hold 3m → ramp-down 1m30s)
-    load: {
-      executor: 'ramping-vus',
-      startVUs: 0,
-      stages: [
-        { duration: '2m',   target: 150 },   // ramp up
-        { duration: '3m',   target: 150 },   // steady state
-        { duration: '1m30s',target: 0   },   // ramp down
-      ],
-      startTime: '35s',
-      tags: { scenario: 'load' },
-      env: { SCENARIO: 'load' },
-    },
+const SCENARIO = __ENV.SCENARIO;
 
-    // 3. Stress — find the breaking point across all backends
-    //    7m30s → 19m30s  (graduated ramp to 900 VUs)
-    stress: {
-      executor: 'ramping-vus',
-      startVUs: 0,
-      stages: [
-        { duration: '2m',  target: 300 },   // ramp to 300
-        { duration: '2m',  target: 600 },   // push to 600
-        { duration: '2m',  target: 900 },   // max stress at 900
-        { duration: '3m',  target: 900 },   // hold at peak
-        { duration: '3m',  target: 0   },   // cool down
-      ],
-      startTime: '7m30s',
-      tags: { scenario: 'stress' },
-      env: { SCENARIO: 'stress' },
-    },
-
-    // 4. Spike — sudden burst to 1500 VUs, tests Kong rate limiting at scale
-    //    19m30s → 23m30s
-    spike: {
-      executor: 'ramping-vus',
-      startVUs: 0,
-      stages: [
-        { duration: '15s', target: 20   },  // baseline
-        { duration: '30s', target: 1500 },  // burst to 1500
-        { duration: '2m',  target: 1500 },  // hold spike
-        { duration: '30s', target: 20   },  // drop back
-        { duration: '45s', target: 20   },  // recover
-      ],
-      startTime: '19m30s',
-      tags: { scenario: 'spike' },
-      env: { SCENARIO: 'spike' },
-    },
-
-    // 5. Soak — memory leak / drift detection at sustained moderate load
-    //    23m30s → 33m30s
-    soak: {
-      executor: 'constant-vus',
-      vus: 60,
-      duration: '10m',
-      startTime: '23m30s',
-      tags: { scenario: 'soak' },
-      env: { SCENARIO: 'soak' },
-    },
+const ALL_SCENARIOS = {
+  // 1. Smoke — quick sanity check across all three upstreams (0s → 30s)
+  smoke: {
+    executor: 'constant-vus',
+    vus: 5,
+    duration: '30s',
+    tags: { scenario: 'smoke' },
   },
 
+  // 2. Load — sustained realistic traffic (35s → ~7m)
+  load: {
+    executor: 'ramping-vus',
+    startVUs: 0,
+    stages: [
+      { duration: '2m',    target: 150 },  // ramp up
+      { duration: '3m',    target: 150 },  // steady state
+      { duration: '1m30s', target: 0   },  // ramp down
+    ],
+    startTime: '35s',
+    tags: { scenario: 'load' },
+  },
+
+  // 3. Stress — graduated ramp to 900 VUs to find breaking point (7m30s → 19m30s)
+  stress: {
+    executor: 'ramping-vus',
+    startVUs: 0,
+    stages: [
+      { duration: '2m', target: 300 },
+      { duration: '2m', target: 600 },
+      { duration: '2m', target: 900 },
+      { duration: '3m', target: 900 },
+      { duration: '3m', target: 0   },
+    ],
+    startTime: '7m30s',
+    tags: { scenario: 'stress' },
+  },
+
+  // 4. Spike — burst to 1500 VUs to validate rate limiting at scale (19m30s → 23m30s)
+  spike: {
+    executor: 'ramping-vus',
+    startVUs: 0,
+    stages: [
+      { duration: '15s', target: 20   },
+      { duration: '30s', target: 1500 },
+      { duration: '2m',  target: 1500 },
+      { duration: '30s', target: 20   },
+      { duration: '45s', target: 20   },
+    ],
+    startTime: '19m30s',
+    tags: { scenario: 'spike' },
+  },
+
+  // 5. Soak — 60 VUs for 10 min to catch memory leaks / drift (23m30s → 33m30s)
+  soak: {
+    executor: 'constant-vus',
+    vus: 60,
+    duration: '10m',
+    startTime: '23m30s',
+    tags: { scenario: 'soak' },
+  },
+};
+
+// When SCENARIO=<name>, run only that scenario and start it at t=0.
+// When SCENARIO is unset or 'all', run the full suite with staggered start times.
+function resolveScenarios() {
+  if (SCENARIO && SCENARIO !== 'all' && ALL_SCENARIOS[SCENARIO]) {
+    const s = Object.assign({}, ALL_SCENARIOS[SCENARIO]);
+    delete s.startTime;
+    return { [SCENARIO]: s };
+  }
+  return ALL_SCENARIOS;
+}
+
+export const options = {
+  scenarios: resolveScenarios(),
+
   thresholds: {
-    // Overall
     http_req_duration:  ['p(95)<2000', 'p(99)<5000'],
     error_rate:         ['rate<0.05'],
-    // Per upstream latency
     go_latency:         ['p(95)<1500'],
     node_latency:       ['p(95)<1500'],
     mixed_latency:      ['p(95)<2000'],
-    // Kong feature correctness — auth must always reject bad tokens
     auth_rejections:    ['count>0'],
   },
 };
@@ -208,9 +214,8 @@ function goUsersRead(jwt) {
     if (res.status === 429) rateLimitHits.add(1);
 
     check(res, {
-      'go users GET: 200 or 429':         (r) => r.status === 200 || r.status === 429,
-      'go users GET: rate-limit header':  (r) => hasHeader(r, 'X-RateLimit-Limit-Minute'),
-      'go users GET: X-Gateway header':   (r) => r.headers['X-Gateway'] === 'kong',
+      'go users GET: 200 or 429':        (r) => r.status === 200 || r.status === 429,
+      'go users GET: rate-limit header': (r) => hasHeader(r, 'X-RateLimit-Limit-Minute'),
     });
     if (res.status === 200) {
       check(res, {
@@ -308,7 +313,6 @@ function nodeUsersRead() {
     check(res, {
       'node users GET: 200 or 429':        (r) => r.status === 200 || r.status === 429,
       'node users GET: rate-limit header': (r) => hasHeader(r, 'X-RateLimit-Limit-Minute'),
-      'node users GET: X-Gateway header':  (r) => r.headers['X-Gateway'] === 'kong',
     });
     errorRate.add(res.status >= 500);
   });
@@ -473,16 +477,19 @@ function kongFeatureProbes(jwt) {
     check(rUsers,    { 'transformer: users has X-Powered-By:Kong':            (r) => r.headers['X-Powered-By'] === 'Kong' });
     check(rProducts, { 'transformer: products has X-Powered-By:Kong':         (r) => r.headers['X-Powered-By'] === 'Kong' });
 
-    // Request transformer — X-Gateway injected on users routes
-    check(rUsers,    { 'req-transformer: users has X-Gateway:kong':           (r) => r.headers['X-Gateway'] === 'kong' });
+    // Request transformer — X-Gateway is added to the upstream REQUEST (not the response),
+    // so it is not visible in k6 response headers. Verified via Kong Admin API instead:
+    // curl http://localhost:8001/plugins?name=request-transformer
 
-    // Proxy cache — two successive GETs on same URL: first Miss, second Hit
-    const url = `${BASE_URL}/v1/users`;
-    http.get(url, keyHeaders()); // warm up (may already be cached)
-    const rCache = http.get(url, keyHeaders());
+    // Proxy cache — use the public health endpoint (no auth, no rate limit) so both
+    // requests always get a 200 and X-Cache-Status is always present.
+    const cacheUrl = `${BASE_URL}/v1/health`;
+    http.get(cacheUrl); // prime the cache
+    const rCache = http.get(cacheUrl);
     check(rCache, {
-      'proxy-cache: repeated GET has X-Cache-Status': (r) => hasHeader(r, 'X-Cache-Status'),
-      'proxy-cache: repeated GET is Hit or Miss':     (r) => ['Hit', 'Miss'].includes(r.headers['X-Cache-Status']),
+      'proxy-cache: health GET has X-Cache-Status':      (r) => hasHeader(r, 'X-Cache-Status'),
+      'proxy-cache: health GET is Hit or Miss':          (r) => ['Hit', 'Miss'].includes(r.headers['X-Cache-Status']),
+      'proxy-cache: second health GET is Hit':           (r) => r.headers['X-Cache-Status'] === 'Hit',
     });
     trackCache(rCache, goCacheHits, goCacheMisses);
   });
