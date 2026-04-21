@@ -13,7 +13,9 @@
       "Bash(curl -s http://localhost:8000/v1/users -H \"X-API-Key: admin-secret-key-12345\")",
       "Bash(curl -s -X PATCH http://localhost:8001/services/health-service -d \"path=/\")",
       "Bash(curl -s -X PATCH http://localhost:8001/services/users-service -d \"path=/\")",
-      "Bash(curl -s -X PATCH http://localhost:8001/services/products-service -d \"path=/\")"
+      "Bash(curl -s -X PATCH http://localhost:8001/services/products-service -d \"path=/\")",
+      "Bash(chmod +x *)",
+      "Bash(bash -n /home/iabdukhoshimov/Projects/DevOps/Kong/kong/scripts/demo.sh)"
     ]
   }
 }

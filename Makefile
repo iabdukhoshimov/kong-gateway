@@ -1,4 +1,4 @@
-.PHONY: up down restart logs ps test clean rebuild k6 k6-smoke k6-load k6-stress k6-spike k6-soak k6-monitor
+.PHONY: up down restart logs ps test demo clean rebuild k6 k6-smoke k6-load k6-stress k6-spike k6-soak k6-monitor
 
 up:
 	docker-compose up -d --build
@@ -20,6 +20,10 @@ ps:
 
 test:
 	bash kong/scripts/test.sh
+
+demo:
+	@chmod +x kong/scripts/demo.sh
+	@bash kong/scripts/demo.sh
 
 # Watch Kong Admin API — list services/routes/plugins
 admin-info:

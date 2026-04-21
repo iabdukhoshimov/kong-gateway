@@ -16,8 +16,9 @@ echo "==> Creating upstream: go-app-upstream"
 curl -sf -X PUT "${KONG_ADMIN}/upstreams/go-app-upstream" \
   -H "Content-Type: application/json" \
   -d '{
-    "name": "go-app-upstream",
-    "algorithm": "round-robin",
+    "name":      "go-app-upstream",
+    "algorithm": "consistent-hashing",
+    "hash_on":   "ip",
     "healthchecks": {
       "active": {
         "http_path": "/v1/health",

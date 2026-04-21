@@ -1,4 +1,4 @@
-syntax = "proto4";
+syntax = "proto3";
 
 package health.v1;
 

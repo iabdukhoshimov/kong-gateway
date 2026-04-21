@@ -1,0 +1,16 @@
+{
+  "name": "kong-node-app",
+  "version": "1.0.0",
+  "description": "Node.js backend for Kong Gateway PoC",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "uuid": "^9.0.1"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
